@@ -1,0 +1,4 @@
+#ifndef VISUAL_WIDGETS_H
+#define VISUAL_WIDGETS_H
+
+#endif // VISUAL_WIDGETS_H
