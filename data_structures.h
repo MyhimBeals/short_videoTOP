@@ -8,6 +8,12 @@ struct VideoMetrics {
     double completionRate;  // 完播率 (0.0 到 1.0)
 };
 
+struct HeapNode {
+    int videoId;            // 视频ID
+    double heat;            // 热度值 (缓存值，避免重复计算)
+    VideoMetrics metrics;   // 详细指标
+};
+
 struct HashNode {
     int videoId;
     double heat;
@@ -32,6 +38,26 @@ public:
     int hash(int videoId) const { return videoId % BUCKET_SIZE; }
     void insert(int videoId, const VideoMetrics& metrics, double heat);
     HashNode* search(int videoId) const;
+    void clear();
+};
+
+class MaxHeap {
+public:
+    static const int MAX_SIZE = 100;
+    HeapNode nodes[MAX_SIZE];
+    int currentSize;
+
+    MaxHeap();
+
+    void swapNodes(HashTable& hashTable, int i, int j);
+    void heapifyUp(HashTable& hashTable, int index);
+    void heapifyDown(HashTable& hashTable, int index);
+    
+    // 返回堆中热度最低的叶子节点索引
+    int findMinLeafIndex() const;
+
+    // 更新或插入热度数据，维护堆和TOP100榜单
+    void updateOrInsert(HashTable& hashTable, int videoId, const VideoMetrics& metrics, double heat);
     void clear();
 };
 
