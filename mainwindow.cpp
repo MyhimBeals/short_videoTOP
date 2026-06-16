@@ -5,6 +5,7 @@
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QMessageBox>
+#include <QTime>
 #include <cstdlib>
 #include <ctime>
 #include <algorithm>
@@ -25,6 +26,14 @@ MainWindow::MainWindow(QWidget *parent)
 
     setupUI();
 
+    // 绑定底层日志回调
+    m_hashTable.setLogCallback([this](const std::string& msg){
+        this->appendLog("HASH", QString::fromStdString(msg));
+    });
+    m_maxHeap.setLogCallback([this](const std::string& msg){
+        this->appendLog("HEAP", QString::fromStdString(msg));
+    });
+
     // 创建模拟器定时器
     m_simTimer = new QTimer(this);
     connect(m_simTimer, &QTimer::timeout, this, &MainWindow::onSimTimerTimeout);
@@ -33,33 +42,34 @@ MainWindow::MainWindow(QWidget *parent)
     generateSimulatedData(150);
 
     // 刷新显示
-    updateUI();
+    updateUI(true);
 }
 
 MainWindow::~MainWindow() {}
 
 void MainWindow::setupUI() {
-    // 设置暗黑主题样式表（QSS）
+    // 设置经典极简白与现代蓝主题样式表（QSS）
     this->setStyleSheet(R"(
-        QMainWindow { background-color: #1a1a1e; }
-        QWidget { color: #e4e4e7; font-family: 'Segoe UI', 'Microsoft YaHei', Arial; font-size: 13px; }
-        QGroupBox { border: 1px solid #3f3f46; border-radius: 6px; margin-top: 12px; padding: 10px; font-weight: bold; }
-        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 3px 0 3px; color: #a1a1aa; }
-        QTableWidget { background-color: #27272a; gridline-color: #3f3f46; border: 1px solid #3f3f46; border-radius: 4px; }
+        QMainWindow { background-color: #f8fafc; }
+        QWidget { color: #1e293b; font-family: 'Segoe UI', 'Microsoft YaHei', Arial; font-size: 13px; }
+        QGroupBox { border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 12px; padding: 10px; font-weight: bold; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 3px 0 3px; color: #64748b; }
+        QTableWidget { background-color: #ffffff; gridline-color: #e2e8f0; border: 1px solid #cbd5e1; border-radius: 4px; }
         QTableWidget::item { padding: 4px; }
         QTableWidget::item:selected { background-color: #3b82f6; color: white; }
-        QHeaderView::section { background-color: #18181b; color: #a1a1aa; padding: 6px; border: 1px solid #3f3f46; font-weight: bold; }
+        QHeaderView::section { background-color: #f1f5f9; color: #475569; padding: 6px; border: 1px solid #cbd5e1; font-weight: bold; }
         QPushButton { background-color: #2563eb; border: none; border-radius: 4px; padding: 6px 12px; font-weight: bold; color: white; }
         QPushButton:hover { background-color: #1d4ed8; }
         QPushButton:pressed { background-color: #1e40af; }
-        QLineEdit { background-color: #18181b; border: 1px solid #3f3f46; border-radius: 4px; padding: 4px; color: white; }
+        QLineEdit { background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px; color: #1e293b; }
         QLineEdit:focus { border: 1px solid #3b82f6; }
-        QSlider::groove:horizontal { border: 1px solid #3f3f46; height: 6px; background: #27272a; border-radius: 3px; }
+        QSlider::groove:horizontal { border: 1px solid #cbd5e1; height: 6px; background: #e2e8f0; border-radius: 3px; }
         QSlider::handle:horizontal { background: #3b82f6; border: 1px solid #1d4ed8; width: 14px; height: 14px; margin: -4px 0; border-radius: 7px; }
         QSlider::handle:horizontal:hover { background: #60a5fa; }
-        QTabWidget::pane { border: 1px solid #3f3f46; background: #27272a; border-radius: 4px; }
-        QTabBar::tab { background: #18181b; padding: 8px 16px; border: 1px solid #3f3f46; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; color: #a1a1aa; }
-        QTabBar::tab:selected { background: #27272a; color: white; font-weight: bold; }
+        QTabWidget::pane { border: 1px solid #cbd5e1; background: #ffffff; border-radius: 4px; }
+        QTabBar::tab { background: #f1f5f9; padding: 8px 16px; border: 1px solid #cbd5e1; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; color: #64748b; }
+        QTabBar::tab:selected { background: #ffffff; color: #1e293b; font-weight: bold; }
+        QPlainTextEdit { background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px; font-family: Consolas, 'Courier New', monospace; color: #334155; }
     )");
 
     QWidget* centralWidget = new QWidget(this);
@@ -164,6 +174,16 @@ void MainWindow::setupUI() {
     listLayout->addWidget(m_rankList);
     
     leftLayout->addWidget(listGroup);
+
+    // 4. 底层算法运行日志控制台
+    QGroupBox* consoleGroup = new QGroupBox("系统数据结构底层运行日志 (实时)", this);
+    QVBoxLayout* consoleLayout = new QVBoxLayout(consoleGroup);
+    m_logConsole = new QPlainTextEdit(this);
+    m_logConsole->setReadOnly(true);
+    m_logConsole->setMaximumHeight(130);
+    consoleLayout->addWidget(m_logConsole);
+    leftLayout->addWidget(consoleGroup);
+
     mainLayout->addLayout(leftLayout, 5); // 占5分宽度
 
     // ================== 右半部分：数据结构可视化区 ==================
@@ -200,8 +220,10 @@ void MainWindow::onWeightChanged() {
     m_labelFinish->setText(QString::number(m_wFinish * 100.0, 'f', 1) + "%");
 
     // 权重改变，全量重新计算热度并重构堆
+    m_logConsole->clear();
+    appendLog("SYSTEM", "热度公式权重被修改，全量视频重新计算热度并重构堆。");
     recalculateAllHeats();
-    updateUI();
+    updateUI(true);
 }
 
 void MainWindow::recalculateAllHeats() {
@@ -256,72 +278,107 @@ void MainWindow::onManualUpdateClicked() {
     // 计算热度
     double heat = m_wPlay * plays + m_wLike * likes + m_wShare * shares + m_wFinish * finish * 100.0;
 
+    // 备份堆以供动画回放
+    HeapNode oldNodes[100];
+    int oldSize = m_maxHeap.currentSize;
+    for (int i = 0; i < oldSize; ++i) oldNodes[i] = m_maxHeap.nodes[i];
+
     // 更新到底层数据结构中
     m_maxHeap.updateOrInsert(m_hashTable, vid, {plays, likes, shares, finish}, heat);
 
-    updateUI();
+    m_heapVisualWidget->updateData(oldNodes, oldSize, m_maxHeap.nodes, m_maxHeap.currentSize, m_maxHeap.findMinLeafIndex(), m_maxHeap.steps, m_maxHeap.stepCount);
+
+    updateUI(false);
 }
 
 void MainWindow::onSimToggleClicked() {
     if (m_simTimer->isActive()) {
         m_simTimer->stop();
         m_btnToggleSim->setText("一键启动模拟数据流");
-        m_btnToggleSim->setStyleSheet("background-color: #10b981;");
+        m_btnToggleSim->setStyleSheet("background-color: #10b981; color: white; font-weight: bold;");
     } else {
-        m_simTimer->start(200); // 每200ms触发一次，高频数据更新
+        m_simTimer->start(2000); // 每2000ms触发一次，约2秒进行一次算法动画展示
         m_btnToggleSim->setText("一键停止模拟数据流");
-        m_btnToggleSim->setStyleSheet("background-color: #dc2626;");
+        m_btnToggleSim->setStyleSheet("background-color: #dc2626; color: white; font-weight: bold;");
     }
 }
 
 void MainWindow::onSimTimerTimeout() {
-    // 每次触发，模拟产生 5~15 次视频互动事件，高频刷数据
-    int events = 5 + std::rand() % 11;
-    for (int e = 0; e < events; ++e) {
-        // 75% 概率：随机更新堆中已有的视频热度（加剧榜单争夺）
-        // 25% 概率：产生新视频，可能冲击 TOP100 榜单
-        if (m_maxHeap.currentSize > 0 && (std::rand() % 100 < 75)) {
-            // 随机选中堆内的一个节点
-            int idx = std::rand() % m_maxHeap.currentSize;
-            int vid = m_maxHeap.nodes[idx].videoId;
+    // 每次触发，模拟产生 1 次视频互动事件，以契合 2s 的动画与日志
+    // 75% 概率：随机更新堆中已有的视频热度（加剧榜单争夺）
+    // 25% 概率：产生新视频，可能冲击 TOP100 榜单
+    if (m_maxHeap.currentSize > 0 && (std::rand() % 100 < 75)) {
+        int idx = std::rand() % m_maxHeap.currentSize;
+        int vid = m_maxHeap.nodes[idx].videoId;
+        
+        HashNode* node = m_hashTable.search(vid);
+        if (node) {
+            // 增加极大幅度的指标数值以确保热度大幅跃升，从而 100% 触发向上交换 (SWAP) 动画
+            node->metrics.playCount += 800 + std::rand() % 1500;
+            node->metrics.likeCount += 200 + std::rand() % 500;
+            node->metrics.shareCount += 100 + std::rand() % 300;
+            node->metrics.completionRate = std::min(1.0, node->metrics.completionRate + 0.1);
+
+            double heat = m_wPlay * node->metrics.playCount +
+                         m_wLike * node->metrics.likeCount +
+                         m_wShare * node->metrics.shareCount +
+                         m_wFinish * node->metrics.completionRate * 100.0;
             
-            HashNode* node = m_hashTable.search(vid);
-            if (node) {
-                // 增加互动数值
-                node->metrics.playCount += 10 + std::rand() % 50;
-                node->metrics.likeCount += std::rand() % 15;
-                node->metrics.shareCount += std::rand() % 8;
-                // 微调完播率
-                node->metrics.completionRate = 0.3 + (std::rand() % 70) / 100.0;
+            // 备份旧状态
+            HeapNode oldNodes[100];
+            int oldSize = m_maxHeap.currentSize;
+            for (int i = 0; i < oldSize; ++i) oldNodes[i] = m_maxHeap.nodes[i];
 
-                double heat = m_wPlay * node->metrics.playCount +
-                             m_wLike * node->metrics.likeCount +
-                             m_wShare * node->metrics.shareCount +
-                             m_wFinish * node->metrics.completionRate * 100.0;
-                
-                m_maxHeap.updateOrInsert(m_hashTable, vid, node->metrics, heat);
-            }
-        } else {
-            // 生成一个新视频并录入
-            m_simVideoIdCounter++;
-            int vid = 100000 + m_simVideoIdCounter;
+            m_maxHeap.updateOrInsert(m_hashTable, vid, node->metrics, heat);
 
-            VideoMetrics m;
-            m.playCount = 100 + std::rand() % 1000;
-            m.likeCount = std::rand() % 300;
-            m.shareCount = std::rand() % 150;
-            m.completionRate = 0.1 + (std::rand() % 90) / 100.0;
-
-            double heat = m_wPlay * m.playCount +
-                         m_wLike * m.likeCount +
-                         m_wShare * m.shareCount +
-                         m_wFinish * m.completionRate * 100.0;
-
-            m_maxHeap.updateOrInsert(m_hashTable, vid, m, heat);
+            m_heapVisualWidget->updateData(oldNodes, oldSize, m_maxHeap.nodes, m_maxHeap.currentSize, m_maxHeap.findMinLeafIndex(), m_maxHeap.steps, m_maxHeap.stepCount);
         }
+    } else {
+        m_simVideoIdCounter++;
+        int vid = 100000 + m_simVideoIdCounter;
+
+        VideoMetrics m;
+        m.playCount = 100 + std::rand() % 1000;
+        m.likeCount = std::rand() % 300;
+        m.shareCount = std::rand() % 150;
+        m.completionRate = 0.1 + (std::rand() % 90) / 100.0;
+
+        double heat = m_wPlay * m.playCount +
+                     m_wLike * m.likeCount +
+                     m_wShare * m.shareCount +
+                     m_wFinish * m.completionRate * 100.0;
+
+        // 获取当前堆内最小叶子节点的热度值
+        double minHeat = (m_maxHeap.currentSize > 0) ? m_maxHeap.nodes[m_maxHeap.findMinLeafIndex()].heat : 0.0;
+        // 如果新生成的热度不足以挤进前100，则计算补偿并塞入指标中，确保必定大于 minHeat
+        if (heat <= minHeat) {
+            double neededExtra = minHeat - heat;
+            if (m_wPlay > 0.01) {
+                m.playCount += static_cast<int>(neededExtra / m_wPlay) + 100;
+            } else if (m_wLike > 0.01) {
+                m.likeCount += static_cast<int>(neededExtra / m_wLike) + 100;
+            } else {
+                m.shareCount += static_cast<int>(neededExtra / (m_wShare > 0.01 ? m_wShare : 1.0)) + 100;
+            }
+            
+            // 重新计算热度值
+            heat = m_wPlay * m.playCount +
+                   m_wLike * m.likeCount +
+                   m_wShare * m.shareCount +
+                   m_wFinish * m.completionRate * 100.0;
+        }
+
+        // 备份旧状态
+        HeapNode oldNodes[100];
+        int oldSize = m_maxHeap.currentSize;
+        for (int i = 0; i < oldSize; ++i) oldNodes[i] = m_maxHeap.nodes[i];
+
+        m_maxHeap.updateOrInsert(m_hashTable, vid, m, heat);
+
+        m_heapVisualWidget->updateData(oldNodes, oldSize, m_maxHeap.nodes, m_maxHeap.currentSize, m_maxHeap.findMinLeafIndex(), m_maxHeap.steps, m_maxHeap.stepCount);
     }
 
-    updateUI();
+    updateUI(false);
 }
 
 void MainWindow::generateSimulatedData(int count) {
@@ -345,7 +402,7 @@ void MainWindow::generateSimulatedData(int count) {
     }
 }
 
-void MainWindow::updateUI() {
+void MainWindow::updateUI(bool updateHeap) {
     // 1. 将前100大顶堆拷贝出来进行排序，以便在表格中按热度降序显示
     int size = m_maxHeap.currentSize;
     HeapNode sortedNodes[100];
@@ -388,8 +445,36 @@ void MainWindow::updateUI() {
     }
 
     // 2. 刷新最大堆可视化组件
-    m_heapVisualWidget->updateData(m_maxHeap.nodes, m_maxHeap.currentSize, m_maxHeap.findMinLeafIndex());
+    if (updateHeap) {
+        m_heapVisualWidget->updateData(nullptr, 0, m_maxHeap.nodes, m_maxHeap.currentSize, m_maxHeap.findMinLeafIndex(), nullptr, 0);
+    }
 
     // 3. 刷新哈希表可视化组件
     m_hashVisualWidget->updateData(&m_hashTable);
+}
+
+void MainWindow::appendLog(const QString& type, const QString& msg) {
+    QString color = "#475569";
+    if (type == "HASH") {
+        color = "#b91c1c"; // 深红表哈希碰撞
+    } else if (type == "HEAP") {
+        if (msg.contains("交换")) {
+            color = "#d97706"; // 深琥珀色表堆交换
+        } else if (msg.contains("替换")) {
+            color = "#1d4ed8"; // 深蓝表叶子节点替换
+        } else {
+            color = "#047857"; // 深绿表其他更新/插入
+        }
+    } else if (type == "SYSTEM") {
+        color = "#7c3aed"; // 深紫表系统重置
+    }
+    
+    QString timeStr = QTime::currentTime().toString("hh:mm:ss.zzz");
+    QString htmlMsg = QString("[%1] <font color='%2'><b>[%3]</b> %4</font>")
+                      .arg(timeStr)
+                      .arg(color)
+                      .arg(type)
+                      .arg(msg.toHtmlEscaped());
+    
+    m_logConsole->appendHtml(htmlMsg);
 }

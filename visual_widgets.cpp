@@ -4,16 +4,122 @@
 #include <cmath>
 
 HeapVisualWidget::HeapVisualWidget(QWidget *parent)
-    : QWidget(parent), m_size(0), m_minLeafIdx(-1) {
+    : QWidget(parent)
+    , m_currentStepIdx(0)
+    , m_animProgress(0.0)
+    , m_activeSwapIdxA(-1)
+    , m_activeSwapIdxB(-1)
+    , m_activeReplaceIdx(-1)
+    , m_virtualSize(0)
+    , m_virtualMinLeafIdx(-1)
+    , m_realSize(0)
+    , m_realMinLeafIdx(-1)
+{
     setMinimumSize(600, 400);
+    m_animTimer = new QTimer(this);
+    connect(m_animTimer, &QTimer::timeout, this, &HeapVisualWidget::onAnimStep);
 }
 
-void HeapVisualWidget::updateData(const HeapNode* nodes, int size, int minLeafIdx) {
-    m_size = size;
-    m_minLeafIdx = minLeafIdx;
-    for (int i = 0; i < size && i < 100; ++i) {
-        m_nodes[i] = nodes[i];
+void HeapVisualWidget::updateData(const HeapNode* oldNodes, int oldSize,
+                                  const HeapNode* newNodes, int newSize, int newMinLeafIdx,
+                                  const HeapStep* steps, int stepCount)
+{
+    m_realSize = newSize;
+    m_realMinLeafIdx = newMinLeafIdx;
+    for (int i = 0; i < newSize && i < 100; ++i) {
+        m_realNodes[i] = newNodes[i];
     }
+
+    if (steps != nullptr && stepCount > 0) {
+        AnimationTask task;
+        task.initialSize = oldSize;
+        for (int i = 0; i < oldSize && i < 100; ++i) {
+            task.initialNodes[i] = oldNodes[i];
+        }
+        task.stepCount = stepCount;
+        for (int i = 0; i < stepCount && i < 64; ++i) {
+            task.steps[i] = steps[i];
+        }
+        m_taskQueue.enqueue(task);
+
+        if (!m_animTimer->isActive()) {
+            m_currentStepIdx = 999; // 强制在下一帧出队
+            m_animTimer->start(25); // 约40fps刷新
+        }
+    } else {
+        m_taskQueue.clear();
+        m_animTimer->stop();
+        m_virtualSize = newSize;
+        m_virtualMinLeafIdx = newMinLeafIdx;
+        for (int i = 0; i < newSize && i < 100; ++i) {
+            m_virtualNodes[i] = newNodes[i];
+        }
+        m_activeSwapIdxA = -1;
+        m_activeSwapIdxB = -1;
+        m_activeReplaceIdx = -1;
+        update();
+    }
+}
+
+void HeapVisualWidget::onAnimStep() {
+    if (m_currentStepIdx >= m_currentTask.stepCount && m_taskQueue.isEmpty()) {
+        m_animTimer->stop();
+        m_virtualSize = m_realSize;
+        m_virtualMinLeafIdx = m_realMinLeafIdx;
+        for (int i = 0; i < m_realSize && i < 100; ++i) {
+            m_virtualNodes[i] = m_realNodes[i];
+        }
+        m_activeSwapIdxA = -1;
+        m_activeSwapIdxB = -1;
+        m_activeReplaceIdx = -1;
+        update();
+        return;
+    }
+
+    if (m_currentStepIdx >= m_currentTask.stepCount) {
+        m_currentTask = m_taskQueue.dequeue();
+        m_currentStepIdx = 0;
+        m_animProgress = 0.0;
+        m_virtualSize = m_currentTask.initialSize;
+        for (int i = 0; i < m_virtualSize && i < 100; ++i) {
+            m_virtualNodes[i] = m_currentTask.initialNodes[i];
+        }
+    }
+
+    const HeapStep& step = m_currentTask.steps[m_currentStepIdx];
+    m_animProgress += 0.08;
+
+    if (step.type == HeapStep::REPLACE) {
+        m_activeReplaceIdx = step.idxA;
+        m_activeSwapIdxA = -1;
+        m_activeSwapIdxB = -1;
+    } else if (step.type == HeapStep::SWAP) {
+        m_activeSwapIdxA = step.idxA;
+        m_activeSwapIdxB = step.idxB;
+        m_activeReplaceIdx = -1;
+    } else {
+        m_activeReplaceIdx = -1;
+        m_activeSwapIdxA = -1;
+        m_activeSwapIdxB = -1;
+    }
+
+    if (m_animProgress >= 1.0) {
+        if (step.type == HeapStep::REPLACE) {
+            if (step.idxA >= 0 && step.idxA < m_virtualSize) {
+                m_virtualNodes[step.idxA].videoId = step.videoIdA;
+                m_virtualNodes[step.idxA].heat = step.heatA;
+            }
+        } else if (step.type == HeapStep::SWAP) {
+            if (step.idxA >= 0 && step.idxA < m_virtualSize && step.idxB >= 0 && step.idxB < m_virtualSize) {
+                HeapNode tmp = m_virtualNodes[step.idxA];
+                m_virtualNodes[step.idxA] = m_virtualNodes[step.idxB];
+                m_virtualNodes[step.idxB] = tmp;
+            }
+        }
+        m_animProgress = 0.0;
+        m_currentStepIdx++;
+    }
+
     update();
 }
 
@@ -22,25 +128,22 @@ void HeapVisualWidget::paintEvent(QPaintEvent *event) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // 绘制暗黑背景
-    painter.fillRect(rect(), QColor("#1e1e24"));
+    painter.fillRect(rect(), QColor("#ffffff"));
 
-    if (m_size == 0) {
-        painter.setPen(QColor("#a1a1aa"));
+    if (m_virtualSize == 0) {
+        painter.setPen(QColor("#64748b"));
         painter.setFont(QFont("Segoe UI", 14));
         painter.drawText(rect(), Qt::AlignCenter, "暂无排行数据");
         return;
     }
 
-    // 只绘制前31个节点（共5层），防止界面过于拥挤
-    int maxNodesToDraw = qMin(m_size, 31);
+    int maxNodesToDraw = qMin(m_virtualSize, 31);
     QPointF nodeCoords[31];
 
     int levels = 5;
     double levelHeight = (height() - 80) / (levels - 0.5);
     double startY = 40;
 
-    // 计算各层节点坐标
     for (int i = 0; i < maxNodesToDraw; ++i) {
         int level = static_cast<int>(std::floor(std::log2(i + 1)));
         int nodesInLevel = 1 << level;
@@ -54,8 +157,17 @@ void HeapVisualWidget::paintEvent(QPaintEvent *event) {
         nodeCoords[i] = QPointF(x, y);
     }
 
-    // 1. 先绘制连线
-    painter.setPen(QPen(QColor("#4b5563"), 2));
+    if (m_activeSwapIdxA >= 0 && m_activeSwapIdxA < maxNodesToDraw &&
+        m_activeSwapIdxB >= 0 && m_activeSwapIdxB < maxNodesToDraw)
+    {
+        QPointF posA = nodeCoords[m_activeSwapIdxA];
+        QPointF posB = nodeCoords[m_activeSwapIdxB];
+        double ratio = m_animProgress;
+        nodeCoords[m_activeSwapIdxA] = posA * (1.0 - ratio) + posB * ratio;
+        nodeCoords[m_activeSwapIdxB] = posB * (1.0 - ratio) + posA * ratio;
+    }
+
+    painter.setPen(QPen(QColor("#cbd5e1"), 2));
     for (int i = 0; i < maxNodesToDraw; ++i) {
         int leftChild = 2 * i + 1;
         int rightChild = 2 * i + 2;
@@ -68,41 +180,41 @@ void HeapVisualWidget::paintEvent(QPaintEvent *event) {
         }
     }
 
-    // 2. 绘制节点圆形和数据
     double radius = 22;
     for (int i = 0; i < maxNodesToDraw; ++i) {
         QPointF center = nodeCoords[i];
 
-        // 默认背景色为蓝灰色
         QColor bgColor("#2563eb");
         QColor strokeColor("#60a5fa");
         int strokeWidth = 2;
 
         if (i == 0) {
-            // 堆顶（最大值）使用金黄色
             bgColor = QColor("#d97706");
             strokeColor = QColor("#fbbf24");
             strokeWidth = 3;
-        } else if (i == m_minLeafIdx) {
-            // 叶子节点最小值使用淡红色
+        } else if (i == m_virtualMinLeafIdx) {
             bgColor = QColor("#dc2626");
             strokeColor = QColor("#fca5a5");
             strokeWidth = 3;
         }
 
-        // 绘制圆形背景
+        if (i == m_activeReplaceIdx) {
+            int alpha = static_cast<int>(128 + 127 * std::sin(m_animProgress * 3.14159265 * 2.0));
+            bgColor = QColor(220, 38, 38, alpha);
+            strokeColor = QColor("#fbbf24");
+            strokeWidth = 3;
+        }
+
         painter.setBrush(bgColor);
         painter.setPen(QPen(strokeColor, strokeWidth));
         painter.drawEllipse(center, radius, radius);
 
-        // 绘制文字
         painter.setPen(Qt::white);
         painter.setFont(QFont("Segoe UI", 8, QFont::Bold));
         
-        QString idStr = QString::number(m_nodes[i].videoId);
-        QString heatStr = QString::number(m_nodes[i].heat, 'f', 1);
+        QString idStr = QString::number(m_virtualNodes[i].videoId);
+        QString heatStr = QString::number(m_virtualNodes[i].heat, 'f', 1);
 
-        // 居中打印ID和热度值
         painter.drawText(QRectF(center.x() - radius, center.y() - radius + 4, radius * 2, radius),
                          Qt::AlignCenter, idStr);
         painter.setFont(QFont("Segoe UI", 7, QFont::Normal));
@@ -111,7 +223,7 @@ void HeapVisualWidget::paintEvent(QPaintEvent *event) {
     }
 
     // 3. 绘制图例
-    painter.setPen(Qt::white);
+    painter.setPen(QColor("#1e293b"));
     painter.setFont(QFont("Segoe UI", 9));
     painter.drawText(15, height() - 20, "图例：");
 
@@ -119,21 +231,21 @@ void HeapVisualWidget::paintEvent(QPaintEvent *event) {
     painter.setBrush(QColor("#d97706"));
     painter.setPen(QPen(QColor("#fbbf24"), 1));
     painter.drawEllipse(65, height() - 26, 8, 8);
-    painter.setPen(Qt::white);
+    painter.setPen(QColor("#1e293b"));
     painter.drawText(80, height() - 20, "堆顶(最大值)");
 
     // 最小值图例
     painter.setBrush(QColor("#dc2626"));
     painter.setPen(QPen(QColor("#fca5a5"), 1));
     painter.drawEllipse(180, height() - 26, 8, 8);
-    painter.setPen(Qt::white);
+    painter.setPen(QColor("#1e293b"));
     painter.drawText(195, height() - 20, "叶子节点最小值");
 
     // 其他节点图例
     painter.setBrush(QColor("#2563eb"));
     painter.setPen(QPen(QColor("#60a5fa"), 1));
     painter.drawEllipse(315, height() - 26, 8, 8);
-    painter.setPen(Qt::white);
+    painter.setPen(QColor("#1e293b"));
     painter.drawText(330, height() - 20, "其他前100节点");
 }
 
@@ -152,18 +264,18 @@ void HashVisualWidget::paintEvent(QPaintEvent *event) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // 绘制暗黑背景
-    painter.fillRect(rect(), QColor("#1e1e24"));
+    // 绘制浅色背景
+    painter.fillRect(rect(), QColor("#ffffff"));
 
     if (!m_hashTable || m_hashTable->totalCount == 0) {
-        painter.setPen(QColor("#a1a1aa"));
+        painter.setPen(QColor("#64748b"));
         painter.setFont(QFont("Segoe UI", 14));
         painter.drawText(rect(), Qt::AlignCenter, "暂无全量视频哈希数据");
         return;
     }
 
     // 1. 绘制顶部哈希表统计数据
-    painter.setPen(Qt::white);
+    painter.setPen(QColor("#1e293b"));
     painter.setFont(QFont("Segoe UI", 10, QFont::Bold));
     painter.drawText(20, 30, "哈希表结构统计 (链地址法)：");
     
@@ -196,11 +308,11 @@ void HashVisualWidget::paintEvent(QPaintEvent *event) {
 
         // A. 绘制桶索引框
         QRectF bucketRect(20, y, 90, bucketHeight);
-        painter.setBrush(QColor("#374151"));
-        painter.setPen(QPen(QColor("#9ca3af"), 1));
+        painter.setBrush(QColor("#f1f5f9"));
+        painter.setPen(QPen(QColor("#cbd5e1"), 1));
         painter.drawRoundedRect(bucketRect, 4, 4);
         
-        painter.setPen(Qt::white);
+        painter.setPen(QColor("#334155"));
         painter.drawText(bucketRect, Qt::AlignCenter, QString("桶 [%1]").arg(i));
 
         // B. 依次绘制链表节点
@@ -210,7 +322,7 @@ void HashVisualWidget::paintEvent(QPaintEvent *event) {
 
         while (curr != nullptr && nodesInChain < 5) {
             // 绘制箭头线
-            painter.setPen(QPen(QColor("#a1a1aa"), 1.5));
+            painter.setPen(QPen(QColor("#94a3b8"), 1.5));
             painter.drawLine(currentX - 20, y + bucketHeight / 2, currentX, y + bucketHeight / 2);
             // 绘制箭头尖角
             painter.drawLine(currentX - 5, y + bucketHeight / 2 - 4, currentX, y + bucketHeight / 2);
@@ -221,16 +333,20 @@ void HashVisualWidget::paintEvent(QPaintEvent *event) {
             
             // 如果节点也在堆中（heapIndex != -1），使用绿色边框高亮
             if (curr->heapIndex != -1) {
-                painter.setBrush(QColor("#065f46"));
-                painter.setPen(QPen(QColor("#34d399"), 2));
+                painter.setBrush(QColor("#d1fae5"));
+                painter.setPen(QPen(QColor("#10b981"), 2));
             } else {
-                painter.setBrush(QColor("#1f2937"));
-                painter.setPen(QPen(QColor("#4b5563"), 1));
+                painter.setBrush(QColor("#f8fafc"));
+                painter.setPen(QPen(QColor("#cbd5e1"), 1));
             }
             painter.drawRoundedRect(nodeRect, 4, 4);
 
             // 绘制文字内容
-            painter.setPen(Qt::white);
+            if (curr->heapIndex != -1) {
+                painter.setPen(QColor("#065f46"));
+            } else {
+                painter.setPen(QColor("#334155"));
+            }
             QString nodeText = QString("ID:%1 H:%2")
                                .arg(curr->videoId)
                                .arg(curr->heat, 0, 'f', 1);
@@ -246,9 +362,9 @@ void HashVisualWidget::paintEvent(QPaintEvent *event) {
 
         // 如果链条非常长，绘制一个“...”表示省略
         if (curr != nullptr) {
-            painter.setPen(QPen(QColor("#a1a1aa"), 1.5));
+            painter.setPen(QPen(QColor("#94a3b8"), 1.5));
             painter.drawLine(currentX - 20, y + bucketHeight / 2, currentX - 5, y + bucketHeight / 2);
-            painter.setPen(Qt::white);
+            painter.setPen(QColor("#64748b"));
             painter.drawText(QRectF(currentX - 5, y, 30, bucketHeight), Qt::AlignCenter, "...");
         }
 

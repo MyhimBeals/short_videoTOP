@@ -1,6 +1,7 @@
 #include "data_structures.h"
+#include <cstdio>
 
-HashTable::HashTable() : totalCount(0), collisionCount(0) {
+HashTable::HashTable() : totalCount(0), collisionCount(0), logCb(nullptr) {
     for (int i = 0; i < BUCKET_SIZE; ++i) {
         buckets[i] = nullptr;
     }
@@ -32,6 +33,11 @@ void HashTable::insert(int videoId, const VideoMetrics& metrics, double heat) {
         buckets[idx] = newNode;
     } else {
         // 发生碰撞，使用头插法插入链表
+        if (logCb) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "[哈希碰撞] 视频 ID:%d 与 视频 ID:%d 在桶 [%d] 碰撞，已通过链表解决", videoId, buckets[idx]->videoId, idx);
+            logCb(buf);
+        }
         newNode->next = buckets[idx];
         buckets[idx] = newNode;
         collisionCount++;
@@ -52,7 +58,7 @@ HashNode* HashTable::search(int videoId) const {
 }
 
 // MaxHeap 实现
-MaxHeap::MaxHeap() : currentSize(0) {}
+MaxHeap::MaxHeap() : currentSize(0), logCb(nullptr), stepCount(0) {}
 
 void MaxHeap::clear() {
     currentSize = 0;
@@ -65,6 +71,17 @@ void MaxHeap::swapNodes(HashTable& hashTable, int i, int j) {
     
     if (nodeI) nodeI->heapIndex = j;
     if (nodeJ) nodeJ->heapIndex = i;
+    
+    // 录制步骤
+    if (stepCount < MAX_STEPS) {
+        steps[stepCount++] = HeapStep(HeapStep::SWAP, i, j, nodes[i].videoId, nodes[j].videoId, nodes[i].heat, nodes[j].heat);
+    }
+    
+    if (logCb) {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "  └─ [堆调整] 交换节点: 索引 [%d](视频:%d,热度:%.1f) <-> 索引 [%d](视频:%d,热度:%.1f)", i, nodes[i].videoId, nodes[i].heat, j, nodes[j].videoId, nodes[j].heat);
+        logCb(buf);
+    }
     
     // 交换数组元素
     HeapNode temp = nodes[i];
@@ -120,6 +137,7 @@ int MaxHeap::findMinLeafIndex() const {
 }
 
 void MaxHeap::updateOrInsert(HashTable& hashTable, int videoId, const VideoMetrics& metrics, double heat) {
+    clearSteps();
     HashNode* hashNode = hashTable.search(videoId);
     
     if (hashNode == nullptr) {
@@ -140,6 +158,12 @@ void MaxHeap::updateOrInsert(HashTable& hashTable, int videoId, const VideoMetri
         nodes[idx].heat = heat;
         nodes[idx].metrics = metrics;
         
+        if (logCb) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "[堆更新] 已有视频 ID:%d 重新定位到堆索引 [%d] (新热度:%.1f, 旧热度:%.1f)", videoId, idx, heat, oldHeat);
+            logCb(buf);
+        }
+        
         if (heat > oldHeat) {
             heapifyUp(hashTable, idx);
         } else if (heat < oldHeat) {
@@ -156,6 +180,13 @@ void MaxHeap::updateOrInsert(HashTable& hashTable, int videoId, const VideoMetri
             
             hashNode->heapIndex = idx;
             currentSize++;
+            
+            if (logCb) {
+                char buf[256];
+                snprintf(buf, sizeof(buf), "[堆插入] 堆未满，直接插入尾部: 索引 [%d](视频 ID:%d, 热度:%.1f)", idx, videoId, heat);
+                logCb(buf);
+            }
+            
             heapifyUp(hashTable, idx);
         } else {
             // 堆已满，找到堆中热度最低的节点
@@ -163,6 +194,18 @@ void MaxHeap::updateOrInsert(HashTable& hashTable, int videoId, const VideoMetri
             if (heat > nodes[minLeafIdx].heat) {
                 // 替换掉最小热度的叶子节点
                 int oldVideoId = nodes[minLeafIdx].videoId;
+                double oldHeat = nodes[minLeafIdx].heat;
+                
+                if (stepCount < MAX_STEPS) {
+                    steps[stepCount++] = HeapStep(HeapStep::REPLACE, minLeafIdx, -1, videoId, oldVideoId, heat, oldHeat);
+                }
+                
+                if (logCb) {
+                    char buf[256];
+                    snprintf(buf, sizeof(buf), "[堆叶子替换] 新视频 ID:%d(热度:%.1f) > 堆内最小叶子 ID:%d(热度:%.1f)，执行替换并双向调整", videoId, heat, oldVideoId, oldHeat);
+                    logCb(buf);
+                }
+                
                 HashNode* oldHashNode = hashTable.search(oldVideoId);
                 if (oldHashNode) {
                     oldHashNode->heapIndex = -1; // 移出堆

@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QTimer>
 #include <QTabWidget>
+#include <QPlainTextEdit>
 #include "data_structures.h"
 #include "visual_widgets.h"
 
@@ -26,9 +27,10 @@ private slots:
 
 private:
     void setupUI();
-    void updateUI();
+    void updateUI(bool updateHeap = false);
     void recalculateAllHeats();
     void generateSimulatedData(int count);
+    void appendLog(const QString& type, const QString& msg);
 
     // 数据结构
     HashTable m_hashTable;
@@ -66,6 +68,7 @@ private:
     QTabWidget* m_tabWidget;
     HeapVisualWidget* m_heapVisualWidget;
     HashVisualWidget* m_hashVisualWidget;
+    QPlainTextEdit* m_logConsole;
 
     // 保存模拟产生的数据生成计数，以便生成连续有意义的新增ID
     int m_simVideoIdCounter;
