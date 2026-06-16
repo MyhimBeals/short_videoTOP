@@ -308,7 +308,8 @@ void MainWindow::onSimTimerTimeout() {
     // 75% 概率：随机更新堆中已有的视频热度（加剧榜单争夺）
     // 25% 概率：产生新视频，可能冲击 TOP100 榜单
     if (m_maxHeap.currentSize > 0 && (std::rand() % 100 < 75)) {
-        int idx = std::rand() % m_maxHeap.currentSize;
+        // 避开根节点，确保更新后有向上 SWAP 交换动画
+        int idx = (m_maxHeap.currentSize > 1) ? (1 + std::rand() % (m_maxHeap.currentSize - 1)) : 0;
         int vid = m_maxHeap.nodes[idx].videoId;
         
         HashNode* node = m_hashTable.search(vid);
@@ -348,11 +349,20 @@ void MainWindow::onSimTimerTimeout() {
                      m_wShare * m.shareCount +
                      m_wFinish * m.completionRate * 100.0;
 
-        // 获取当前堆内最小叶子节点的热度值
-        double minHeat = (m_maxHeap.currentSize > 0) ? m_maxHeap.nodes[m_maxHeap.findMinLeafIndex()].heat : 0.0;
-        // 如果新生成的热度不足以挤进前100，则计算补偿并塞入指标中，确保必定大于 minHeat
-        if (heat <= minHeat) {
-            double neededExtra = minHeat - heat;
+        // 获取最小叶子节点及其父节点的热度值，确保必定触发 REPLACE 并向上 SWAP 交换
+        double targetHeat = 0.0;
+        if (m_maxHeap.currentSize > 0) {
+            int minLeafIdx = m_maxHeap.findMinLeafIndex();
+            targetHeat = m_maxHeap.nodes[minLeafIdx].heat;
+            if (minLeafIdx > 0) {
+                int parentIdx = (minLeafIdx - 1) / 2;
+                targetHeat = std::max(targetHeat, m_maxHeap.nodes[parentIdx].heat);
+            }
+        }
+
+        // 如果新生成的热度不足，计算补偿以大于目标热度
+        if (heat <= targetHeat) {
+            double neededExtra = targetHeat - heat;
             if (m_wPlay > 0.01) {
                 m.playCount += static_cast<int>(neededExtra / m_wPlay) + 100;
             } else if (m_wLike > 0.01) {
