@@ -14,10 +14,10 @@ void testHashTable() {
     
     // Test collision
     VideoMetrics m2 = {200, 20, 10, 0.9};
-    ht.insert(22318, m2, 90.0);
+    ht.insert(12376, m2, 90.0);
     assert(ht.collisionCount == 1);
     
-    HashNode* node2 = ht.search(22318);
+    HashNode* node2 = ht.search(12376);
     assert(node2 != nullptr);
     assert(node2->heat == 90.0);
     

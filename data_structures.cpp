@@ -155,6 +155,9 @@ void MaxHeap::updateOrInsert(HashTable& hashTable, int videoId, const VideoMetri
         // 该视频已经在堆中，更新堆节点的值并重新调整
         int idx = hashNode->heapIndex;
         double oldHeat = nodes[idx].heat;
+        if (stepCount < MAX_STEPS) {
+            steps[stepCount++] = HeapStep(HeapStep::REPLACE, idx, -1, videoId, videoId, heat, oldHeat);
+        }
         nodes[idx].heat = heat;
         nodes[idx].metrics = metrics;
         
