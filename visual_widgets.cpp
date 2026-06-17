@@ -3,6 +3,7 @@
 #include <QPainterPath>
 #include <cmath>
 
+
 HeapVisualWidget::HeapVisualWidget(QWidget *parent)
     : QWidget(parent)
     , m_currentStepIdx(0)
@@ -18,6 +19,12 @@ HeapVisualWidget::HeapVisualWidget(QWidget *parent)
     setMinimumSize(600, 400);
     m_animTimer = new QTimer(this);
     connect(m_animTimer, &QTimer::timeout, this, &HeapVisualWidget::onAnimStep);
+
+    // 初始化数组以防止未定义数据/垃圾内存被绘制
+    for (int i = 0; i < 100; ++i) {
+        m_virtualNodes[i] = HeapNode();
+        m_realNodes[i] = HeapNode();
+    }
 }
 
 void HeapVisualWidget::updateData(const HeapNode* oldNodes, int oldSize,
@@ -29,12 +36,18 @@ void HeapVisualWidget::updateData(const HeapNode* oldNodes, int oldSize,
     for (int i = 0; i < newSize && i < 100; ++i) {
         m_realNodes[i] = newNodes[i];
     }
+    for (int i = newSize; i < 100; ++i) {
+        m_realNodes[i] = HeapNode();
+    }
 
     if (steps != nullptr && stepCount > 0) {
         AnimationTask task;
         task.initialSize = oldSize;
         for (int i = 0; i < oldSize && i < 100; ++i) {
             task.initialNodes[i] = oldNodes[i];
+        }
+        for (int i = oldSize; i < 100; ++i) {
+            task.initialNodes[i] = HeapNode();
         }
         task.stepCount = stepCount;
         for (int i = 0; i < stepCount && i < 64; ++i) {
@@ -54,6 +67,9 @@ void HeapVisualWidget::updateData(const HeapNode* oldNodes, int oldSize,
         for (int i = 0; i < newSize && i < 100; ++i) {
             m_virtualNodes[i] = newNodes[i];
         }
+        for (int i = newSize; i < 100; ++i) {
+            m_virtualNodes[i] = HeapNode();
+        }
         m_activeSwapIdxA = -1;
         m_activeSwapIdxB = -1;
         m_activeReplaceIdx = -1;
@@ -69,6 +85,9 @@ void HeapVisualWidget::onAnimStep() {
         for (int i = 0; i < m_realSize && i < 100; ++i) {
             m_virtualNodes[i] = m_realNodes[i];
         }
+        for (int i = m_realSize; i < 100; ++i) {
+            m_virtualNodes[i] = HeapNode();
+        }
         m_activeSwapIdxA = -1;
         m_activeSwapIdxB = -1;
         m_activeReplaceIdx = -1;
@@ -83,6 +102,9 @@ void HeapVisualWidget::onAnimStep() {
         m_virtualSize = m_currentTask.initialSize;
         for (int i = 0; i < m_virtualSize && i < 100; ++i) {
             m_virtualNodes[i] = m_currentTask.initialNodes[i];
+        }
+        for (int i = m_virtualSize; i < 100; ++i) {
+            m_virtualNodes[i] = HeapNode();
         }
     }
 

@@ -8,9 +8,9 @@
 
 struct AnimationTask {
     HeapNode initialNodes[100];
-    int initialSize;
+    int initialSize = 0;
     HeapStep steps[64];
-    int stepCount;
+    int stepCount = 0;
 };
 
 class HeapVisualWidget : public QWidget {

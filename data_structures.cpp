@@ -58,7 +58,11 @@ HashNode* HashTable::search(int videoId) const {
 }
 
 // MaxHeap 实现
-MaxHeap::MaxHeap() : currentSize(0), logCb(nullptr), stepCount(0) {}
+MaxHeap::MaxHeap() : currentSize(0), logCb(nullptr), stepCount(0) {
+    for (int i = 0; i < MAX_SIZE; ++i) {
+        nodes[i] = HeapNode();
+    }
+}
 
 void MaxHeap::clear() {
     currentSize = 0;

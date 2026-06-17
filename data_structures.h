@@ -22,15 +22,15 @@ struct HeapStep {
 };
 
 struct VideoMetrics {
-    int playCount;          // 播放量
-    int likeCount;          // 点赞数
-    int shareCount;         // 分享数
-    double completionRate;  // 完播率 (0.0 到 1.0)
+    int playCount = 0;          // 播放量
+    int likeCount = 0;          // 点赞数
+    int shareCount = 0;         // 分享数
+    double completionRate = 0.0;  // 完播率 (0.0 到 1.0)
 };
 
 struct HeapNode {
-    int videoId;            // 视频ID
-    double heat;            // 热度值 (缓存值，避免重复计算)
+    int videoId = 0;            // 视频ID
+    double heat = 0.0;            // 热度值 (缓存值，避免重复计算)
     VideoMetrics metrics;   // 详细指标
 };
 

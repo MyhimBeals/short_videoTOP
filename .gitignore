@@ -1,0 +1,60 @@
+# ==========================================
+# ShortVideoRanking - Git Ignore Configuration
+# ==========================================
+
+# 编译生成的可执行文件与动态库/静态库
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.la
+*.lai
+*.lo
+*.o
+*.obj
+*.pdb
+*.ilk
+
+# CMake 构建缓存及临时文件
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+build/
+build.ninja
+.ninja_deps
+.ninja_log
+Makefile
+
+# Qt 自动生成的元对象编译代码及缓存
+*_autogen/
+*__autogen/
+.qt/
+*.qrc.cpp
+*.moc
+moc_*.cpp
+ui_*.h
+
+# Qt Creator 个人配置
+*.user
+*.user.*
+
+# Windows 缩略图及系统临时文件
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# 本地部署的 Qt 运行时插件目录（防止把 Qt 的 DLL 组件推送到 Git 仓库）
+iconengines/
+imageformats/
+platforms/
+styles/
+tls/
+translations/
+networkinformation/
+generic/
+
+# 其他本地日志或临时文件
+*.log
+talk.md
